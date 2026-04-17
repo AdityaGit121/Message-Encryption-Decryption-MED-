@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MED Shield — Message Encryption & Decryption</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r132/three.min.js"></script>
+<style>
+:root {
+  --void: #04050a;
+  --deep: #080c18;
+  --surface: rgba(12, 17, 35, 0.85);
+  --glass: rgba(255,255,255,0.035);
+  --rim: rgba(255,255,255,0.07);
+  --primary: #5eead4;
+  --primary-dim: rgba(94,234,212,0.15);
+  --accent: #f472b6;
+  --accent-dim: rgba(244,114,182,0.12);
+  --gold: #fbbf24;
+  --text: #e2e8f0;
+  --muted: #64748b;
+  --faint: rgba(226,232,240,0.06);
+  --success: #34d399;
+  --danger: #f87171;
+  --glow-teal: 0 0 40px rgba(94,234,212,0.25), 0 0 80px rgba(94,234,212,0.1);
+  --glow-pink: 0 0 40px rgba(244,114,182,0.25), 0 0 80px rgba(244,114,182,0.1);
+  --font-display: 'Syne', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+
+*,*::before,*::after { margin:0; padding:0; box-sizing:border-box; }
+
+html, body {
+  width:100%; height:100%; overflow:hidden;
+  background: var(--void);
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+/* ─── LAYOUT ─── */
+.shell {
+  display:flex;
+  width:100vw; height:100vh;
+  position:relative;
+}
+
+/* Canvas fills entire bg */
+#bg-canvas {
+  position:fixed;
+  inset:0;
+  width:100%; height:100%;
+  pointer-events:none;
+  z-index:0;
+}
+
+/* Vignette */
+.vignette {
+  position:fixed; inset:0; z-index:1;
+  background: radial-gradient(ellipse at 70% 50%, transparent 30%, rgba(4,5,10,0.85) 100%);
+  pointer-events:none;
+}
+
+/* Left panel */
+.panel {
+  position:relative; z-index:10;
+  width:min(520px, 100%);
+  height:100vh;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  padding:40px 48px;
+  overflow-y:auto;
+  scrollbar-width:none;
+}
+.panel::-webkit-scrollbar { display:none; }
+
+/* Subtle panel bg */
+.panel::before {
+  content:'';
+  position:fixed;
+  top:0; left:0;
+  width:min(520px, 100%); height:100%;
+  background: linear-gradient(105deg, rgba(4,5,10,0.96) 0%, rgba(8,12,24,0.88) 100%);
+  border-right:1px solid var(--rim);
+  backdrop-filter:blur(24px);
+  z-index:-1;
+  pointer-events:none;
+}
+
+/* Right info zone */
+.info-zone {
+  position:relative; z-index:5;
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  padding:48px 56px;
+  pointer-events:none;
+}
+
+/* ─── HEADER ─── */
+.brand {
+  margin-bottom:40px;
+}
+.brand-wordmark {
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  margin-bottom:6px;
+}
+.brand-wordmark h1 {
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:2.6rem;
+  letter-spacing:-1px;
+  background: linear-gradient(135deg, var(--primary) 0%, #a78bfa 50%, var(--accent) 100%);
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.brand-badge {
+  font-size:0.6rem;
+  font-weight:700;
+  letter-spacing:3px;
+  text-transform:uppercase;
+  color:var(--primary);
+  opacity:0.7;
+  padding:3px 8px;
+  border:1px solid rgba(94,234,212,0.3);
+  border-radius:4px;
+}
+.brand-sub {
+  font-size:0.72rem;
+  color:var(--muted);
+  letter-spacing:0.5px;
+}
+
+/* ─── MODULES ─── */
+.module {
+  display: block;
+}
+.action-row {
+  display: flex;
+  gap: 16px;
+  margin-top: 24px;
+}
+.action-row .action-btn {
+  margin-top: 0;
+  flex: 1;
+}
+
+
+/* ─── FORM ─── */
+.field { margin-bottom:20px; }
+.field label {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:0.65rem;
+  letter-spacing:2px;
+  text-transform:uppercase;
+  color:var(--muted);
+  margin-bottom:9px;
+}
+.field label .dot {
+  width:5px; height:5px;
+  border-radius:50%;
+  background:var(--primary);
+  opacity:0.6;
+}
+
+textarea, input[type="password"], select {
+  width:100%;
+  padding:14px 16px;
+  background:var(--faint);
+  border:1px solid var(--rim);
+  border-radius:10px;
+  color:var(--text);
+  font-family:var(--font-mono);
+  font-size:0.82rem;
+  line-height:1.6;
+  transition:border-color 0.25s, box-shadow 0.25s, background 0.25s;
+  resize:none;
+}
+textarea { min-height:90px; }
+textarea:focus, input:focus, select:focus {
+  outline:none;
+  border-color:rgba(94,234,212,0.4);
+  background:rgba(94,234,212,0.04);
+  box-shadow:0 0 0 3px rgba(94,234,212,0.08);
+}
+::placeholder { color:rgba(100,116,139,0.5); }
+
+select option { background:#0c111f; color:var(--text); }
+
+/* Passcode strength bar */
+.strength-wrap { margin-top:7px; display:flex; gap:4px; }
+.strength-seg {
+  flex:1; height:2px; border-radius:2px;
+  background:var(--rim);
+  transition:background 0.3s;
+}
+.strength-seg.filled.s1 { background:#f87171; }
+.strength-seg.filled.s2 { background:#fb923c; }
+.strength-seg.filled.s3 { background:#facc15; }
+.strength-seg.filled.s4 { background:var(--success); }
+
+/* ─── ALGO PILLS ─── */
+.algo-pills {
+  display:flex; gap:10px;
+}
+.algo-pill {
+  flex:1; padding:11px 10px;
+  background:var(--faint);
+  border:1px solid var(--rim);
+  border-radius:10px;
+  color:var(--muted);
+  font-family:var(--font-mono);
+  font-size:0.72rem;
+  cursor:pointer;
+  text-align:center;
+  transition:all 0.25s;
+  position:relative;
+}
+.algo-pill.chosen {
+  border-color:rgba(94,234,212,0.4);
+  color:var(--primary);
+  background:var(--primary-dim);
+}
+.algo-pill .pill-name {
+  display:block;
+  font-weight:700;
+  letter-spacing:1px;
+  margin-bottom:2px;
+}
+.algo-pill .pill-sub {
+  display:block;
+  font-size:0.6rem;
+  opacity:0.5;
+}
+.algo-pill .pill-badge {
+  position:absolute;
+  top:6px; right:6px;
+  font-size:0.5rem;
+  letter-spacing:1.5px;
+  text-transform:uppercase;
+  padding:2px 5px;
+  border-radius:3px;
+  background:rgba(94,234,212,0.15);
+  color:var(--primary);
+  opacity:0;
+  transition:opacity 0.25s;
+}
+.algo-pill.chosen .pill-badge { opacity:1; }
+
+/* ─── ACTION BUTTON ─── */
+.action-btn {
+  width:100%;
+  padding:16px;
+  margin:24px 0 0;
+  border:none;
+  border-radius:10px;
+  font-family:var(--font-display);
+  font-size:0.9rem;
+  font-weight:700;
+  letter-spacing:2px;
+  text-transform:uppercase;
+  cursor:pointer;
+  position:relative;
+  overflow:hidden;
+  transition:transform 0.2s, box-shadow 0.3s;
+}
+#btn-encrypt {
+  background: linear-gradient(135deg, rgba(94,234,212,0.9) 0%, rgba(99,102,241,0.9) 100%);
+  color:#04050a;
+  box-shadow:0 4px 24px rgba(94,234,212,0.2);
+}
+#btn-decrypt {
+  background: linear-gradient(135deg, rgba(244,114,182,0.9) 0%, rgba(251,191,36,0.9) 100%);
+  color:#04050a;
+  box-shadow:0 4px 24px rgba(244,114,182,0.2);
+}
+.action-btn:hover {
+  transform:translateY(-2px);
+  box-shadow:var(--glow-teal);
+}
+#btn-decrypt:hover { box-shadow:var(--glow-pink); }
+.action-btn:active { transform:scale(0.98); }
+
+/* Ripple on click */
+.action-btn .ripple {
+  position:absolute;
+  border-radius:50%;
+  background:rgba(255,255,255,0.25);
+  transform:scale(0);
+  animation:rippleAnim 0.6s linear;
+  pointer-events:none;
+}
+@keyframes rippleAnim {
+  to { transform:scale(4); opacity:0; }
+}
+
+/* ─── RESULT ─── */
+.result-box {
+  margin-top:24px;
+  padding:20px;
+  background:rgba(0,0,0,0.25);
+  border:1px solid var(--rim);
+  border-radius:14px;
+  position:relative;
+}
+.result-label {
+  font-size:0.6rem;
+  letter-spacing:2.5px;
+  text-transform:uppercase;
+  color:var(--primary);
+  margin-bottom:12px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.result-label::after {
+  content:'';
+  flex:1; height:1px;
+  background:linear-gradient(90deg, rgba(94,234,212,0.3), transparent);
+}
+.result-box textarea {
+  background:transparent;
+  border:none;
+  min-height:80px;
+  color:var(--primary);
+  font-size:0.78rem;
+}
+.result-box textarea:focus { box-shadow:none; border:none; }
+
+.result-actions {
+  display:flex;
+  gap:10px;
+  margin-top:12px;
+}
+.icon-btn {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:8px 14px;
+  background:var(--glass);
+  border:1px solid var(--rim);
+  border-radius:7px;
+  color:var(--muted);
+  font-family:var(--font-mono);
+  font-size:0.7rem;
+  cursor:pointer;
+  transition:all 0.2s;
+}
+.icon-btn:hover { color:var(--text); border-color:rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); }
+.icon-btn.ok { color:var(--success); border-color:rgba(52,211,153,0.4); }
+
+/* Decrypt output */
+.dec-result textarea {
+  color:var(--accent);
+}
+.dec-result .result-label { color:var(--accent); }
+.dec-result .result-label::after {
+  background:linear-gradient(90deg, rgba(244,114,182,0.3), transparent);
+}
+
+/* ─── STATUS ─── */
+.status {
+  margin-top:16px;
+  font-size:0.7rem;
+  letter-spacing:0.5px;
+  color:var(--muted);
+  min-height:18px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.status.err { color:var(--danger); }
+.status.ok  { color:var(--success); }
+.status-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+
+/* ─── RIGHT ZONE LABELS ─── */
+.right-label {
+  font-family:var(--font-display);
+  font-size:3.5rem;
+  font-weight:800;
+  color:rgba(255,255,255,0.04);
+  line-height:1;
+  letter-spacing:-2px;
+  user-select:none;
+}
+.right-status {
+  font-size:0.65rem;
+  letter-spacing:3px;
+  text-transform:uppercase;
+  color:rgba(94,234,212,0.3);
+  margin-top:12px;
+}
+.right-status span {
+  display:inline-block;
+  width:6px; height:6px;
+  border-radius:50%;
+  background:var(--primary);
+  margin-right:8px;
+  animation:pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,100% { opacity:0.3; transform:scale(1); }
+  50%      { opacity:1;   transform:scale(1.4); }
+}
+
+/* ─── TOAST ─── */
+.toast {
+  position:fixed;
+  bottom:32px; right:32px;
+  padding:14px 22px;
+  background:rgba(12,17,35,0.95);
+  border:1px solid rgba(94,234,212,0.3);
+  border-radius:10px;
+  font-size:0.75rem;
+  color:var(--primary);
+  box-shadow:var(--glow-teal);
+  transform:translateY(20px);
+  opacity:0;
+  transition:all 0.35s cubic-bezier(0.23,1,0.32,1);
+  z-index:999;
+  pointer-events:none;
+}
+.toast.show { transform:translateY(0); opacity:1; }
+.toast.err  { border-color:rgba(248,113,113,0.4); color:var(--danger); box-shadow:var(--glow-pink); }
+
+/* Glow shimmer on result */
+@keyframes shimmer {
+  0%   { box-shadow:0 0 0 rgba(94,234,212,0); }
+  50%  { box-shadow:0 0 30px rgba(94,234,212,0.35), 0 0 60px rgba(94,234,212,0.15); }
+  100% { box-shadow:0 0 0 rgba(94,234,212,0); }
+}
+.glow-flash { animation:shimmer 0.8s ease; }
+
+/* Scrollbar in panel */
+@media (max-height:700px) {
+  .panel { justify-content:flex-start; padding-top:24px; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+<div class="vignette"></div>
+
+<div class="shell">
+  <!-- LEFT PANEL -->
+  <aside class="panel">
+    <!-- Brand -->
+    <div class="brand">
+      <div class="brand-wordmark">
+        <h1>MED Shield</h1>
+        <span class="brand-badge">v2</span>
+      </div>
+      <p class="brand-sub">Message Encryption &amp; Decryption — AES-256 &amp; Caesar</p>
+    </div>
+
+    <!-- CRYPTO MODULE -->
+    <div class="module" id="crypto-module">
+
+      <div class="field">
+        <label><span class="dot"></span> Message Input</label>
+        <textarea id="crypto-message" placeholder="Type plaintext or paste ciphertext here…" rows="4"></textarea>
+      </div>
+
+      <div class="field">
+        <label><span class="dot"></span> Security Passcode</label>
+        <input type="password" id="crypto-passcode" placeholder="Enter a strong passcode…" autocomplete="new-password">
+        <div class="strength-wrap" id="crypto-strength">
+          <div class="strength-seg"></div>
+          <div class="strength-seg"></div>
+          <div class="strength-seg"></div>
+          <div class="strength-seg"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label><span class="dot"></span> Cipher Algorithm</label>
+        <div class="algo-pills" id="crypto-algo-pills">
+          <div class="algo-pill chosen" data-value="AES">
+            <span class="pill-name">AES</span>
+            <span class="pill-sub">256-bit symmetric</span>
+            <span class="pill-badge">RECOMMENDED</span>
+          </div>
+          <div class="algo-pill" data-value="CAESAR">
+            <span class="pill-name">CAESAR</span>
+            <span class="pill-sub">classical substitution</span>
+            <span class="pill-badge">CLASSIC</span>
+          </div>
+        </div>
+        <input type="hidden" id="crypto-algorithm" value="AES">
+      </div>
+
+      <div class="action-row">
+        <button class="action-btn" id="btn-encrypt">&#x25B6; Encrypt</button>
+        <button class="action-btn" id="btn-decrypt">&#x25C0; Decrypt</button>
+      </div>
+
+      <div class="status" id="crypto-status"></div>
+
+      <div class="result-box" id="crypto-result-box">
+        <div class="result-label">Output Result</div>
+        <textarea id="crypto-output" readonly placeholder="Output will appear here…"></textarea>
+        <div class="result-actions">
+          <button class="icon-btn" id="crypto-copy">⬡ Copy</button>
+          <button class="icon-btn" id="crypto-clear">⬡ Clear</button>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- RIGHT INFO ZONE -->
+  <div class="info-zone">
+    <div class="right-label" id="right-label">SECURE</div>
+    <div class="right-status"><span></span><span id="right-status-text">System ready · Awaiting input</span></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<!-- ────────────── SCRIPTS ────────────── -->
+<script>
+/* ══════════════════════════════════════
+   THREE.JS BACKGROUND
+══════════════════════════════════════ */
+(function () {
+  const canvas = document.getElementById('bg-canvas');
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x04050a, 0.032);
+
+  const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1000);
+  camera.position.z = 18;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  /* — Helper: make sprite texture — */
+  function makeTex(ch, col) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 80;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 80, 80);
+    ctx.font = "bold 52px 'Space Mono', monospace";
+    ctx.fillStyle = col;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ch, 40, 40);
+    return new THREE.CanvasTexture(c);
+  }
+
+  const CHARS = ['0','1','█','░','▒','▓','⊕','⊗','⊞','⊡'];
+  const COLS  = ['#5eead4','#a78bfa','#f472b6','#34d399','#60a5fa'];
+  const textures = [];
+  for (let i = 0; i < 6; i++) {
+    const ch = CHARS[Math.floor(Math.random() * CHARS.length)];
+    const co = COLS[i % COLS.length];
+    textures.push(makeTex(ch, co));
+  }
+
+  /* — Particle group — */
+  const N = 1800;
+  const group = new THREE.Group();
+  scene.add(group);
+
+  function makeCloud(tex) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(N * 3);
+    const vel = new Float32Array(N * 3); // velocities
+    const phases = new Float32Array(N);
+
+    for (let i = 0; i < N; i++) {
+      const r = 8 + Math.random() * 18;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+      pos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+      pos[i*3+2] = r * Math.cos(phi) - 5;
+      vel[i*3]   = (Math.random()-.5)*0.004;
+      vel[i*3+1] = (Math.random()-.5)*0.004;
+      vel[i*3+2] = (Math.random()-.5)*0.002;
+      phases[i]  = Math.random() * Math.PI * 2;
+    }
+
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.55,
+      map: tex,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const pts = new THREE.Points(geo, mat);
+    pts.userData = { vel, phases, origPos: pos.slice() };
+    return pts;
+  }
+
+  const clouds = [];
+  for (let t = 0; t < textures.length; t++) {
+    const c = makeCloud(textures[t]);
+    group.add(c);
+    clouds.push(c);
+  }
+
+  /* — Lock shape positions — */
+  function buildLockPositions() {
+    const arr = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const part = Math.random();
+      if (part < 0.55) {
+        // shackle arc (top half torus)
+        const angle = Math.random() * Math.PI;
+        const R = 3.5, r = 0.45;
+        const tube = Math.random() * Math.PI * 2;
+        arr[i*3]   = (R + r*Math.cos(tube)) * Math.cos(angle);
+        arr[i*3+1] = (R + r*Math.cos(tube)) * Math.sin(angle) + 3;
+        arr[i*3+2] = r * Math.sin(tube);
+      } else {
+        // body box
+        const face = Math.floor(Math.random() * 6);
+        const a = (Math.random()-.5)*7, b = (Math.random()-.5)*5.5, d = 3.2;
+        const faces = [
+          [a,b,d],[a,b,-d],[d,a,b],[-d,a,b],[a,d,b],[a,-d,b]
+        ];
+        const [x,y,z] = faces[face];
+        arr[i*3]=x; arr[i*3+1]=y-1.5; arr[i*3+2]=z;
+      }
+    }
+    return arr;
+  }
+
+  function buildScatterPositions() {
+    const arr = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      arr[i*3]   = (Math.random()-.5)*80;
+      arr[i*3+1] = (Math.random()-.5)*80;
+      arr[i*3+2] = (Math.random()-.5)*30;
+    }
+    return arr;
+  }
+
+  const lockPositions    = buildLockPositions();
+  const scatterPositions = buildScatterPositions();
+
+  /* — Tweening — */
+  function lerp3(from, to, t, out) {
+    for (let i = 0; i < out.length; i++) {
+      out[i] += (to[i] - from[i]) * t;
+    }
+  }
+
+  let state = 'idle';
+  let morphT = 0, morphSpeed = 0;
+  let morphFrom = null, morphTo = null;
+
+  function startMorph(toArr, speed = 0.025) {
+    morphFrom = new Float32Array(clouds[0].geometry.attributes.position.array);
+    morphTo   = toArr;
+    morphT    = 0;
+    morphSpeed = speed;
+  }
+
+  /* — Public API — */
+  window.Med3D = {
+    triggerEncrypt() {
+      state = 'encrypt';
+      startMorph(lockPositions, 0.018);
+      setRightLabel('LOCKED', '#5eead4');
+    },
+    triggerDecrypt() {
+      state = 'decrypt';
+      startMorph(scatterPositions, 0.045);
+      setTimeout(() => {
+        state = 'idle';
+        setRightLabel('SECURE', null);
+      }, 3500);
+    },
+    triggerTyping() {
+      if (state === 'idle') {
+        group.rotation.y += 0.015;
+      }
+    },
+    triggerIdle() {
+      state = 'idle';
+    }
+  };
+
+  function setRightLabel(txt, col) {
+    const el = document.getElementById('right-label');
+    if (el) el.textContent = txt;
+  }
+
+  /* — Animation loop — */
+  const clock = new THREE.Clock();
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+
+    // Rotate whole group slowly
+    if (state === 'idle') {
+      group.rotation.y = t * 0.06;
+      group.rotation.x = Math.sin(t * 0.04) * 0.12;
+    } else if (state === 'encrypt') {
+      group.rotation.y += 0.005;
+    } else {
+      group.rotation.y += 0.003;
+    }
+
+    // Float individual clouds
+    clouds.forEach((c, ci) => {
+      c.position.y = Math.sin(t * 0.4 + ci) * 0.6;
+    });
+
+    // Morph
+    if (morphT < 1 && morphFrom && morphTo) {
+      morphT = Math.min(1, morphT + morphSpeed);
+      const ease = morphT < 0.5
+        ? 4 * morphT * morphT * morphT
+        : 1 - Math.pow(-2 * morphT + 2, 3) / 2;
+
+      clouds.forEach(c => {
+        const arr = c.geometry.attributes.position.array;
+        for (let i = 0; i < N * 3; i++) {
+          arr[i] = morphFrom[i] + (morphTo[i] - morphFrom[i]) * ease;
+        }
+        c.geometry.attributes.position.needsUpdate = true;
+      });
+    }
+
+    // Idle gentle drift
+    if (state === 'idle' && morphT >= 1) {
+      clouds.forEach((c, ci) => {
+        const arr = c.geometry.attributes.position.array;
+        const { vel, phases } = c.userData;
+        for (let i = 0; i < N; i++) {
+          arr[i*3]   += Math.sin(t * 0.3 + phases[i]) * 0.003;
+          arr[i*3+1] += Math.cos(t * 0.25 + phases[i] + ci) * 0.003;
+        }
+        c.geometry.attributes.position.needsUpdate = true;
+      });
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+})();
+
+/* ══════════════════════════════════════
+   APP LOGIC
+══════════════════════════════════════ */
+(function () {
+
+
+
+  /* ── ALGO PILLS ── */
+  function initPills(containerId, hiddenId) {
+    const pills = document.querySelectorAll(`#${containerId} .algo-pill`);
+    const hidden = document.getElementById(hiddenId);
+    pills.forEach(p => {
+      p.addEventListener('click', () => {
+        pills.forEach(x => x.classList.remove('chosen'));
+        p.classList.add('chosen');
+        hidden.value = p.dataset.value;
+      });
+    });
+  }
+  initPills('crypto-algo-pills', 'crypto-algorithm');
+
+  /* ── STRENGTH METER ── */
+  function calcStrength(pw) {
+    let s = 0;
+    if (pw.length >= 8)  s++;
+    if (/[A-Z]/.test(pw)) s++;
+    if (/[0-9]/.test(pw)) s++;
+    if (/[^a-zA-Z0-9]/.test(pw)) s++;
+    return s;
+  }
+  document.getElementById('crypto-passcode').addEventListener('input', function () {
+    const s = calcStrength(this.value);
+    document.querySelectorAll('#crypto-strength .strength-seg').forEach((seg, i) => {
+      seg.className = 'strength-seg' + (i < s ? ` filled s${s}` : '');
+    });
+  });
+
+  /* ── CIPHER HELPERS ── */
+  function getCaesarShift(pw) {
+    let shift = 0;
+    for (let i = 0; i < pw.length; i++) shift += pw.charCodeAt(i);
+    return shift % 26;
+  }
+  function caesarEncrypt(text, shift) {
+    return text.split('').map(ch => {
+      if (/[a-zA-Z]/.test(ch)) {
+        const base = ch >= 'a' ? 97 : 65;
+        return String.fromCharCode(((ch.charCodeAt(0) - base + shift) % 26) + base);
+      }
+      return ch;
+    }).join('');
+  }
+  function caesarDecrypt(text, shift) {
+    return caesarEncrypt(text, (26 - shift) % 26);
+  }
+
+  /* ── TOAST ── */
+  let toastTimer;
+  function showToast(msg, isErr = false) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className   = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = 'toast'; }, 2800);
+  }
+
+  /* ── STATUS ── */
+  function setStatus(id, msg, type = '') {
+    const el = document.getElementById(id);
+    el.className = 'status ' + type;
+    el.innerHTML = msg ? `<span class="status-dot"></span>${msg}` : '';
+  }
+
+  /* ── RIGHT LABEL ── */
+  const rightLabel  = document.getElementById('right-label');
+  const rightStatus = document.getElementById('right-status-text');
+  function setRight(label, status) {
+    rightLabel.textContent  = label;
+    rightStatus.textContent = status;
+  }
+
+  /* ── RIPPLE ── */
+  function addRipple(btn, e) {
+    const r = document.createElement('span');
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    r.className = 'ripple';
+    r.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX-rect.left-size/2}px;top:${e.clientY-rect.top-size/2}px`;
+    btn.appendChild(r);
+    setTimeout(() => r.remove(), 700);
+  }
+
+  /* ── ENCRYPT ── */
+  document.getElementById('btn-encrypt').addEventListener('click', function (e) {
+    addRipple(this, e);
+    const msg  = document.getElementById('crypto-message').value.trim();
+    const pw   = document.getElementById('crypto-passcode').value;
+    const algo = document.getElementById('crypto-algorithm').value;
+    const out  = document.getElementById('crypto-output');
+
+    setStatus('crypto-status', '');
+    document.getElementById('crypto-result-box').classList.remove('dec-result'); // reset styles
+
+    if (!msg) { setStatus('crypto-status', 'Message cannot be empty.', 'err'); showToast('Message cannot be empty.', true); return; }
+    if (!pw)  { setStatus('crypto-status', 'Passcode cannot be empty.', 'err'); showToast('Passcode cannot be empty.', true); return; }
+
+    try {
+      let result = '';
+      if (algo === 'AES') {
+        result = CryptoJS.AES.encrypt(msg, pw).toString();
+      } else {
+        result = caesarEncrypt(msg, getCaesarShift(pw));
+      }
+      out.value = result;
+      document.querySelector('#crypto-result-box .result-label').textContent = 'Encrypted Output';
+      document.getElementById('crypto-result-box').classList.add('glow-flash');
+      setTimeout(() => document.getElementById('crypto-result-box').classList.remove('glow-flash'), 900);
+      setStatus('crypto-status', `Encrypted with ${algo} · ${result.length} chars`, 'ok');
+      setRight('LOCKED', `AES-256 lock applied · ${new Date().toLocaleTimeString()}`);
+      if (window.Med3D) window.Med3D.triggerEncrypt();
+    } catch (err) {
+      setStatus('crypto-status', 'Encryption failed. See console.', 'err');
+      showToast('Encryption failed!', true);
+      console.error(err);
+    }
+  });
+
+  /* ── DECRYPT ── */
+  document.getElementById('btn-decrypt').addEventListener('click', function (e) {
+    addRipple(this, e);
+    const msg  = document.getElementById('crypto-message').value.trim();
+    const pw   = document.getElementById('crypto-passcode').value;
+    const algo = document.getElementById('crypto-algorithm').value;
+    const out  = document.getElementById('crypto-output');
+
+    setStatus('crypto-status', '');
+    document.getElementById('crypto-result-box').classList.add('dec-result'); // switch aesthetic
+
+    if (!msg) { setStatus('crypto-status', 'Ciphertext cannot be empty.', 'err'); showToast('Ciphertext cannot be empty.', true); return; }
+    if (!pw)  { setStatus('crypto-status', 'Passcode cannot be empty.', 'err'); showToast('Passcode cannot be empty.', true); return; }
+
+    try {
+      let result = '';
+      if (algo === 'AES') {
+        const bytes = CryptoJS.AES.decrypt(msg, pw);
+        result = bytes.toString(CryptoJS.enc.Utf8);
+        if (!result) throw new Error('Wrong passcode or corrupted ciphertext');
+      } else {
+        result = caesarDecrypt(msg, getCaesarShift(pw));
+      }
+      out.value = result;
+      document.querySelector('#crypto-result-box .result-label').textContent = 'Revealed Message';
+      document.getElementById('crypto-result-box').classList.add('glow-flash');
+      setTimeout(() => document.getElementById('crypto-result-box').classList.remove('glow-flash'), 900);
+      setStatus('crypto-status', `Decrypted with ${algo} · ${result.length} chars`, 'ok');
+      setRight('REVEALED', `Message unlocked · ${new Date().toLocaleTimeString()}`);
+      if (window.Med3D) window.Med3D.triggerDecrypt();
+    } catch (err) {
+      setStatus('crypto-status', 'Decryption failed — wrong passcode or algorithm.', 'err');
+      showToast('Decryption failed!', true);
+      out.value = '';
+      console.error(err);
+    }
+  });
+
+  /* ── COPY / CLEAR BUTTONS ── */
+  async function copyTo(fieldId, btnId) {
+    const val = document.getElementById(fieldId).value;
+    if (!val) { showToast('Nothing to copy.', true); return; }
+    try {
+      await navigator.clipboard.writeText(val);
+      const btn = document.getElementById(btnId);
+      const orig = btn.textContent;
+      btn.textContent = '✓ Copied!';
+      btn.classList.add('ok');
+      setTimeout(() => { btn.textContent = orig; btn.classList.remove('ok'); }, 2000);
+      showToast('Copied to clipboard!');
+    } catch {
+      showToast('Clipboard access denied.', true);
+    }
+  }
+
+  document.getElementById('crypto-copy').addEventListener('click', () => copyTo('crypto-output', 'crypto-copy'));
+
+  document.getElementById('crypto-clear').addEventListener('click', () => {
+    document.getElementById('crypto-message').value = '';
+    document.getElementById('crypto-passcode').value = '';
+    document.getElementById('crypto-output').value = '';
+    document.querySelector('#crypto-result-box .result-label').textContent = 'Output Result';
+    document.getElementById('crypto-result-box').classList.remove('dec-result');
+    document.querySelectorAll('#crypto-strength .strength-seg').forEach(s => s.className='strength-seg');
+    setStatus('crypto-status', '');
+    if (window.Med3D) window.Med3D.triggerIdle();
+    setRight('SECURE', 'System ready · Awaiting input');
+  });
+
+  /* ── TYPING TRIGGER ── */
+  ['crypto-message','crypto-passcode'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => {
+      if (window.Med3D) window.Med3D.triggerTyping();
+    });
+  });
+
+})();
+</script>
+</body>
+</html>
